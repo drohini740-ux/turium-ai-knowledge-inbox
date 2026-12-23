@@ -1,4 +1,4 @@
-
+const morgan = require("morgan");
 const express = require("express");
 const cors = require("cors");
 const db = require("./database/db");
@@ -6,11 +6,12 @@ const db = require("./database/db");
 const ingestRoutes = require("./routes/ingestRoutes");
 const itemRoutes = require("./routes/itemRoutes");
 const queryRoutes = require("./routes/queryRoutes");
+const errorHandler = require("./middleware/errorHandler");
 
 require("dotenv").config();
 
 const app = express();
-
+app.use(morgan("dev"));
 app.use(cors());
 app.use(express.json());
 
@@ -44,7 +45,8 @@ app.get("/api/health", (req, res) => {
     });
   }
 });
-
+// Centralized error-handling middleware
+app.use(errorHandler);
 const PORT = process.env.PORT || 4000;
 
 app.listen(PORT, () => {

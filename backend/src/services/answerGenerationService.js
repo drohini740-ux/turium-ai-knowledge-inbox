@@ -1,75 +1,94 @@
 
-const STOP_WORDS = new Set([
-  "what", "is", "are", "the", "a", "an",
-  "and", "or", "how", "why", "when", "where",
-  "for", "to", "of", "in", "on", "it", "does",
-  "do", "can", "used"
-]);
+const generateAnswer = async (question, searchResults) => {
+  const relevantResults = (searchResults || [])
+   .filter(result => result.similarity >= 0.45);
 
-const generateAnswer = (question, searchResults) => {
-
-  if (!searchResults || searchResults.length === 0) {
+  if (relevantResults.length === 0) {
     return {
       answer: "I couldn't find relevant information in your saved knowledge.",
       sources: []
     };
   }
 
-  const bestMatch = searchResults[0];
+  const context = relevantResults.map((result, index) => {
+    return `
+Source ${index + 1}: ${result.title}
+Content: ${result.content}
+`;
+  }).join("\n");
 
-  // Check minimum relevance
-  if (bestMatch.similarity < 0.30) {
+  const prompt = `
+You are a helpful AI knowledge assistant.
+
+Answer the user's question using ONLY the provided context.
+
+Instructions:
+1. Give a clear and simple answer.
+2. Do not invent information.
+3. If the context does not contain the answer, say so.
+4. Cite the sources using [1], [2], etc.
+5. Keep the answer concise.
+
+Context:
+${context}
+
+Question:
+${question}
+
+Answer:
+`;
+
+  try {
+    const response = await fetch("http://localhost:11434/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: "qwen2.5:1.5b",
+        messages: [
+          {
+            role: "user",
+            content: prompt
+          }
+        ],
+        stream: false
+      }),
+      signal: AbortSignal.timeout(120000)
+    });
+
+    if (!response.ok) {
+      throw new Error(`Ollama returned status ${response.status}`);
+    }
+
+    const result = await response.json();
+    const answer = result.message?.content?.trim();
+
+    if (!answer) {
+      throw new Error("Ollama returned an empty answer.");
+    }
+
+    const sources = relevantResults.map(result => ({
+      itemId: result.itemId,
+      title: result.title,
+      sourceType: result.sourceType,
+      sourceUrl: result.sourceUrl,
+      snippet: result.content,
+      similarity: result.similarity
+    }));
+
     return {
-      answer: "I couldn't find sufficiently relevant information in your saved knowledge.",
-      sources: []
+      answer,
+      sources
     };
+
+  } catch (error) {
+    console.error("LLM generation error:", error.message);
+
+    throw new Error("Ollama request failed", {
+      cause: error
+    });
   }
-
-  // Extract meaningful question keywords
-  const keywords = question
-    .toLowerCase()
-    .replace(/[^\w\s]/g, "")
-    .split(/\s+/)
-    .filter(word => word.length > 1 && !STOP_WORDS.has(word));
-
-  // Divide retrieved content into sentences
-  const sentences = bestMatch.content
-    .match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [];
-
-  // Rank sentences based on keyword matches
-  const relevantSentences = sentences
-    .map(sentence => {
-      const text = sentence.trim().toLowerCase();
-
-      const score = keywords.reduce((total, keyword) => {
-        return total + (
-          new RegExp(`\\b${keyword}\\b`, "i").test(text) ? 1 : 0
-        );
-      }, 0);
-
-      return { sentence: sentence.trim(), score };
-    })
-    .filter(item => item.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
-
-  const answer = relevantSentences.length > 0
-    ? relevantSentences.map(item => item.sentence).join(" ")
-    : bestMatch.content;
-
-  const sources = searchResults.map(result => ({
-    itemId: result.itemId,
-    title: result.title,
-    sourceType: result.sourceType,
-    sourceUrl: result.sourceUrl,
-    similarity: result.similarity,
-    snippet: result.content
-  }));
-
-  return {
-    answer,
-    sources
-  };
 };
 
 module.exports = { generateAnswer };

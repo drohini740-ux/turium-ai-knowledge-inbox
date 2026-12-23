@@ -23,19 +23,19 @@ const queryKnowledge = async (req, res) => {
       });
     }
 
-    // Step 1: Search relevant knowledge
+    // Step 1: Retrieve relevant chunks from SQLite
     const results = await searchRelevantChunks(
       question.trim(),
       3
     );
 
-    // Step 2: Generate answer from retrieved content
-    const response = generateAnswer(
+    // Step 2: Generate answer using local Ollama LLM
+    const response = await generateAnswer(
       question.trim(),
       results
     );
 
-    // Step 3: Return answer and sources
+    // Step 3: Return answer and supporting sources
     return res.status(200).json({
       success: true,
       question: question.trim(),
@@ -47,9 +47,17 @@ const queryKnowledge = async (req, res) => {
   } catch (error) {
     console.error("Query error:", error);
 
-    return res.status(500).json({
+    const ollamaUnavailable =
+      error.cause?.code === "ECONNREFUSED" ||
+      error.name === "TimeoutError" ||
+      error.name === "AbortError" ||
+      error.message.includes("Ollama request failed");
+
+    return res.status(ollamaUnavailable ? 503 : 500).json({
       success: false,
-      message: "Unable to process your question."
+      message: ollamaUnavailable
+        ? "Local AI service is unavailable. Please check whether Ollama is running."
+        : "Unable to process your question."
     });
   }
 };
