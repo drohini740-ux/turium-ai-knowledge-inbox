@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+.DS_Store
+*.log
+backend/data/*.db
+backend/data/*.db-shm
+backend/data/*.db-wal
